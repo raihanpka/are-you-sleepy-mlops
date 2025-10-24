@@ -1,0 +1,17 @@
+# MLFlow files
+*mlflow.db
+*mlflow-artifacts/
+*mlflow-data/
+*mlruns/
+
+# Mac
+*.DS_Store
+*__MACOSX
+
+# Python
+*__pycache__/
+*.pyc
+*.venv/
+
+# Environment variables
+*.env

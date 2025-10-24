@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>👁️ Are you sleepy?</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .controls, .status-area {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            background-color: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .status-area {
+            flex-direction: column;
+            min-width: 300px;
+        }
+        #videoFeed {
+            width: 480px;
+            height: 360px;
+            border: 2px solid #333;
+            background-color: #000;
+            border-radius: 8px;
+        }
+        #capturedImage {
+            width: 480px;
+            height: 360px;
+            border: 2px solid #333;
+            border-radius: 8px;
+            display: none;
+        }
+        #startButton, #retakeButton, #predictButton {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            color: white;
+            font-weight: bold;
+        }
+        #startButton {
+            background-color: #28a745;
+        }
+        #retakeButton {
+            background-color: #ffc107;
+            color: #333;
+            display: none;
+        }
+        #predictButton {
+            background-color: #007bff;
+            display: none;
+        }
+        .status {
+            font-size: 18px;
+            font-weight: bold;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .open {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .closed {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        .waiting {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        .predicting {
+            background-color: #d1ecf1;
+            color: #0c5460;
+        }
+        .hidden {
+            display: none;
+        }
+        .confidence-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        .confidence-fill {
+            height: 100%;
+            background-color: #28a745;
+            transition: width 0.3s ease;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>👁️ Are you sleepy?</h1>
+
+    <video id="videoFeed" autoplay playsinline></video>
+    <canvas id="canvas" class="hidden"></canvas>
+    <img id="capturedImage" alt="Captured photo">
+
+    <div class="status-area">
+        <div id="eyeStatus" class="status waiting">Camera initializing...</div>
+        <div>
+            <strong>Confidence:</strong>
+            <span id="confidenceText">0%</span>
+            <div class="confidence-bar">
+                <div id="confidenceFill" class="confidence-fill" style="width: 0%;"></div>
+            </div>
+        </div>
+        <div>
+            <strong>Prediction:</strong> <span id="predictionValue">-</span>
+        </div>
+        <div>
+            <strong>Status:</strong> <span id="statusValue">Ready</span>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div class="button-group">
+            <button id="startButton">Take Photo</button>
+            <button id="retakeButton">Retake</button>
+            <button id="predictButton">Predict</button>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('videoFeed');
+        const canvas = document.getElementById('canvas');
+        const capturedImage = document.getElementById('capturedImage');
+        const startButton = document.getElementById('startButton');
+        const retakeButton = document.getElementById('retakeButton');
+        const predictButton = document.getElementById('predictButton');
+        const eyeStatus = document.getElementById('eyeStatus');
+        const confidenceText = document.getElementById('confidenceText');
+        const confidenceFill = document.getElementById('confidenceFill');
+        const predictionValue = document.getElementById('predictionValue');
+        const statusValue = document.getElementById('statusValue');
+
+        const API_BASE = 'http://localhost:8080';
+        let stream;
+        let capturedImageData = null;
+        let isProcessing = false;
+
+        // Send image for prediction
+        async function predictEyeState(imageBase64) {
+            const response = await fetch(`${API_BASE}/predict`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    image: imageBase64
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error(`Server error: ${response.status}`);
+            }
+
+            return await response.json();
+        }
+
+        // Update UI with prediction results
+        function updateStatus(result) {
+            const { prediction, confidence_percent, state } = result;
+            
+            eyeStatus.textContent = `Eyes: ${state.toUpperCase()}`;
+            eyeStatus.className = `status ${state.toLowerCase()}`;
+            
+            confidenceText.textContent = `${confidence_percent.toFixed(1)}%`;
+            confidenceFill.style.width = `${confidence_percent}%`;
+            
+            predictionValue.textContent = `${prediction} (${state})`;
+            statusValue.textContent = "Prediction Complete ✅";
+        }
+
+        // Initialize camera
+        async function initCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { width: 640, height: 480 }, 
+                    audio: false 
+                });
+                video.srcObject = stream;
+                eyeStatus.textContent = "Camera ready - Click Take Photo";
+                eyeStatus.className = "status waiting";
+                statusValue.textContent = "Ready";
+            } catch (err) {
+                console.error("Camera error:", err);
+                eyeStatus.textContent = `Camera Error: ${err.message}`;
+                eyeStatus.className = "status error";
+                statusValue.textContent = "Error";
+            }
+        }
+
+        // Capture image from video
+        function captureImage() {
+            if (!stream || !video.videoWidth) {
+                return null;
+            }
+            
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const context = canvas.getContext('2d');
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            return canvas.toDataURL('image/jpeg', 0.8);
+        }
+
+        // Take photo
+        function handleTakePhoto() {
+            const imageBase64 = captureImage();
+
+            if (!imageBase64) {
+                eyeStatus.textContent = "Failed to capture image";
+                eyeStatus.className = "status error";
+                statusValue.textContent = "Error";
+                return;
+            }
+
+            capturedImageData = imageBase64;
+            
+            // Hide video, show captured image
+            video.style.display = 'none';
+            capturedImage.src = imageBase64;
+            capturedImage.style.display = 'block';
+
+            // Update buttons
+            startButton.style.display = 'none';
+            retakeButton.style.display = 'inline-block';
+            predictButton.style.display = 'inline-block';
+
+            eyeStatus.textContent = "Photo captured - Ready to predict";
+            eyeStatus.className = "status waiting";
+            statusValue.textContent = "Photo Captured";
+        }
+
+        // Retake photo
+        function handleRetake() {
+            // Show video, hide captured image
+            video.style.display = 'block';
+            capturedImage.style.display = 'none';
+
+            // Update buttons
+            startButton.style.display = 'inline-block';
+            retakeButton.style.display = 'none';
+            predictButton.style.display = 'none';
+
+            capturedImageData = null;
+            
+            // Reset UI
+            eyeStatus.textContent = "Camera ready - Click Take Photo";
+            eyeStatus.className = "status waiting";
+            statusValue.textContent = "Ready";
+            confidenceText.textContent = "0%";
+            confidenceFill.style.width = '0%';
+            predictionValue.textContent = '-';
+        }
+
+        // Predict
+        async function handlePredict() {
+            if (!capturedImageData) {
+                eyeStatus.textContent = "No photo to predict";
+                eyeStatus.className = "status error";
+                return;
+            }
+
+            isProcessing = true;
+            predictButton.disabled = true;
+            eyeStatus.textContent = "Predicting...";
+            eyeStatus.className = "status predicting";
+            statusValue.textContent = "Processing...";
+
+            try {
+                const result = await predictEyeState(capturedImageData);
+                updateStatus(result);
+            } catch (error) {
+                console.error('Error:', error);
+                eyeStatus.textContent = `Error: ${error.message}`;
+                eyeStatus.className = "status error";
+                statusValue.textContent = "Error";
+            } finally {
+                isProcessing = false;
+                predictButton.disabled = false;
+            }
+        }
+
+        // Button event listeners
+        startButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            handleTakePhoto();
+        });
+
+        retakeButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            handleRetake();
+        });
+
+        predictButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            handlePredict();
+        });
+
+        // Initialize camera on page load
+        window.addEventListener('DOMContentLoaded', initCamera);
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+        });
+    </script>
+</body>
+</html>
