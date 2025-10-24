@@ -1,5 +1,7 @@
 # Are You Sleepy? - Eye Detection MLOps with MLflow
 
+![Sleepy](/images/sleepy.png)
+
 Aplikasi real-time untuk mendeteksi apakah mata pengguna terbuka atau tertutup menggunakan model machine learning yang diintegrasikan dengan MLflow untuk tracking dan model registry.
 
 ## Fitur
@@ -58,9 +60,10 @@ mlflow server \
     --backend-store-uri sqlite:///mlflow-data/mlflow.db \
     --default-artifact-root ./mlflow-artifacts \
     --host 0.0.0.0 \
-    --port 5000 \
+    --port 5050 \
     --serve-artifacts
 ```
+Server dan UI MLflow akan berjalan di http://localhost:5050
 
 2. Start FastAPI backend:
 ```bash
@@ -70,9 +73,9 @@ python app/server.py
 ```
 Backend akan berjalan di http://localhost:8080
 
-3. Buka file index.html secara langsung di browser:
+3. Buka file index.html secara langsung di browser
 
-3. Gunakan aplikasi:
+4. Gunakan aplikasi:
    - Klik "Take Photo" untuk menangkap frame dari webcam
    - Klik "Retake" untuk mengambil foto ulang
    - Klik "Predict" untuk menjalankan prediksi
